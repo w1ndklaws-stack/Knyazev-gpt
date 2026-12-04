@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Князев GPT</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column;
+         background: #0b1020; color: #e2e8f0; font: 16px/1.45 system-ui, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: center;
+           padding: 12px 16px; background: #111a33; border-bottom: 1px solid #ffffff1a; }
+  header b { font-size: 18px; }
+  header button { background: none; border: 0; color: #9cc2ff; font-size: 15px; margin-left: 12px; }
+  #chat { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 92%; padding: 10px 14px; border-radius: 16px; white-space: pre-wrap; word-wrap: break-word; }
+  .user { align-self: flex-end; background: #4f8cff; color: #fff; }
+  .bot { align-self: flex-start; background: #1a2547; }
+  .msg code { background: #0b1020; padding: 1px 5px; border-radius: 5px; font-family: monospace; font-size: 14px; }
+  .block { position: relative; margin: 8px 0; white-space: normal; }
+  .block pre { margin: 0; padding: 12px; background: #050814; border-radius: 10px; overflow-x: auto;
+               font: 13px/1.4 monospace; white-space: pre; }
+  .block .tools { display: flex; gap: 8px; margin-top: 6px; }
+  .block .tools button { background: #ffffff18; color: #e2e8f0; border: 0; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+  .block img { width: 100%; border-radius: 10px; background: #fff; display: block; }
+  form { display: flex; gap: 8px; padding: 10px; background: #111a33; }
+  textarea { flex: 1; resize: none; max-height: 120px; padding: 10px 12px; border-radius: 14px;
+             border: 1px solid #ffffff22; background: #0b1020; color: #fff; font: inherit; }
+  form button { border: 0; border-radius: 14px; padding: 0 18px; background: #4f8cff; color: #fff; font-size: 18px; }
+  #settings { display: none; position: fixed; inset: 0; background: #000000cc; padding: 20px; }
+  #settings > div { background: #111a33; border-radius: 16px; padding: 18px; max-width: 480px; margin: 40px auto; }
+  #settings input { width: 100%; margin: 6px 0 14px; padding: 10px; border-radius: 10px;
+                    border: 1px solid #ffffff22; background: #0b1020; color: #fff; }
+  #settings .row button { width: 100%; padding: 10px; border: 0; border-radius: 10px; background: #4f8cff; color: #fff; }
+  small { color: #94a3b8; }
+</style>
+</head>
+<body>
+<header>
+  <b>Князев GPT</b>
+  <span><button id="reset">Очистить</button><button id="open">Настройки</button></span>
+</header>
+<div id="chat"></div>
+<form id="form">
+  <textarea id="text" rows="1" placeholder="Сообщение..."></textarea>
+  <button>➤</button>
+</form>
+
+<div id="settings"><div>
+  <label>Ключ Groq (gsk_...)</label>
+  <input id="key" type="password" autocomplete="off">
+  <label>Модель</label>
+  <input id="model" placeholder="например, openai/gpt-oss-120b">
+  <small>Название модели вводите вручную, как в списке Groq. Ключ хранится только в этом браузере.</small>
+  <div class="row" style="margin-top:14px"><button id="save">Сохранить</button></div>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const SYSTEM = `Ты «Князев GPT», универсальный умный ИИ-ассистент: отвечай, пиши тексты, объясняй, считай, программируй.
+Отвечай на языке пользователя, понятно и по делу, без воды. Для сложных тем давай структуру: короткий вывод, затем детали.
+Код оформляй в блоках с указанием языка. Если запрос неясен, задай один уточняющий вопрос.
+Если просят нарисовать картинку, логотип, иконку или иллюстрацию, коротко ответь и выдай один полный красивый SVG-код
+в блоке \`\`\`svg (viewBox 0 0 1024 1024, без скриптов и внешних ссылок, с градиентами и деталями).
+Не выдумывай факты: если не уверен, так и скажи.
+Если спросят, на какой модели ты работаешь, честно скажи, что ты ИИ-ассистент на закрытой модели Knyazzev.`;
+
+let history = JSON.parse(localStorage.getItem("history") || "[]");
+
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function fmt(t) {
+  t = esc(t);
+  t = t.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  t = t.replace(/^#{1,6}\s*(.+)$/gm, "<b>$1</b>");
+  t = t.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  t = t.replace(/^\s*[-*]\s+/gm, "• ");
+  return t;
+}
+
+function codeBlock(lang, code) {
+  const box = document.createElement("div");
+  box.className = "block";
+  if (lang.toLowerCase() === "svg") {
+    const img = document.createElement("img");
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(code);
+    box.appendChild(img);  // SVG в <img> не выполняет скрипты
+  } else {
+    const pre = document.createElement("pre");
+    pre.textContent = code;
+    box.appendChild(pre);
+  }
+  const tools = document.createElement("div");
+  tools.className = "tools";
+  const copy = document.createElement("button");
+  copy.textContent = "Копировать";
+  copy.onclick = () => navigator.clipboard.writeText(code).then(() => {
+    copy.textContent = "Скопировано"; setTimeout(() => copy.textContent = "Копировать", 1500);
+  });
+  tools.appendChild(copy);
+  if (lang.toLowerCase() === "svg") {
+    const dl = document.createElement("button");
+    dl.textContent = "Скачать SVG";
+    dl.onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([code], { type: "image/svg+xml" }));
+      a.download = "image.svg";
+      a.click();
+    };
+    tools.appendChild(dl);
+  }
+  box.appendChild(tools);
+  return box;
+}
+
+function fill(el, text) {
+  el.textContent = "";
+  const re = /
